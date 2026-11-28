@@ -920,6 +920,9 @@ jwm_refresh_completions() {
     command -v ruff > /dev/null && ruff generate-shell-completion bash  > "$d/ruff"
     command -v mise > /dev/null && mise completion bash                 > "$d/mise"
     command -v wiggum > /dev/null && wiggum completion --shell bash      > "$d/wiggum"
+    # Typer's --show-completion takes no shell argument and detects the shell
+    # from the parent process, which is wrong under launchd; this asks for bash.
+    command -v labctl > /dev/null && _LABCTL_COMPLETE=source_bash labctl > "$d/labctl"
 
     printf 'bash completions refreshed in %s\n' "$d"
 }
