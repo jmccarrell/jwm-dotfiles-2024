@@ -1,0 +1,45 @@
+# open-code-review through OpenRouter's open-code-review workspace
+# (mcc-lab/lab#156), with mcc-lab/lab#164's settings. The workspace guardrail
+# allows zero-data-retention providers only; extra_body asks for the same per
+# request.
+#
+# This repo is public: pull_request, never pull_request_target (upstream's
+# example uses the latter), so a fork's PR gets no secrets and is skipped
+# rather than handed the key.
+name: code-review
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    # No sender.type != 'Bot' filter: mcc-lab-agent[bot] opens most PRs here.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.event.pull_request.user.login, 'renovate')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: open-code-review
+        # A failed or partial review is reported on the PR; it never blocks a merge.
+        continue-on-error: true
+        uses: alibaba/open-code-review@90457245bcd4a0af3ad32856c8a4f03051c43e5f # v1.14.9
+        with:
+          ocr_version: 1.14.9
+          llm_url: https://openrouter.ai/api/v1/chat/completions
+          llm_protocol: openai
+          llm_use_anthropic: "false"
+          llm_auth_token: ${{ secrets.OPENROUTER_API_KEY }}
+          llm_model: openai/gpt-6.1-sol
+          llm_extra_body: '{"provider":{"zdr":true,"require_parameters":true},"session_id":"{ocr_session_key}","reasoning":{"effort":"high"}}'
+          review_task_timeout: "10"
+          review_concurrency: "4"
