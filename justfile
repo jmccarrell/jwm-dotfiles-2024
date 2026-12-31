@@ -186,9 +186,11 @@ refresh-openbao-ca:
     pem="$(kubectl -n cert-manager get configmap openbao-ca -o jsonpath='{.data.openbao-ca\.pem}')"
     printf '%s\n' "$pem" > "$tmp"
 
-    openssl x509 -in "$tmp" -noout > /dev/null 2>&1 \
-      || { echo "refused: the cluster did not return a parseable certificate" >&2; exit 1; }
-    # openssl reads the first PEM block and ignores the rest, so a cert+key bundle parses.
+    # x509 reads only the first certificate but refuses an empty file; crl2pkcs7 reads them all.
+    { openssl x509 -in "$tmp" -noout && certs="$(openssl crl2pkcs7 -nocrl -certfile "$tmp" \
+        | openssl pkcs7 -print_certs -noout)"; } 2> /dev/null \
+      || { echo "refused: the cluster did not return a parseable bundle" >&2; exit 1; }
+    # Neither command minds a private key in the file.
     ! grep -qi 'PRIVATE KEY' "$tmp" \
       || { echo "refused: that bundle carries a private key -- seed the public half only" >&2; exit 1; }
 
@@ -197,7 +199,7 @@ refresh-openbao-ca:
     else
         cp "$tmp" "$dest"
         echo "UPDATED $dest -- the CA rotated; commit this, then re-run \`just install\`"
-        openssl crl2pkcs7 -nocrl -certfile "$dest" | openssl pkcs7 -print_certs -noout
+        echo "$certs"
     fi
 
 # Verify the seed is healthy: every seeded file is a symlink into this repo, and every
