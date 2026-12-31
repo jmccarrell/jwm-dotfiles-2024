@@ -174,7 +174,7 @@ profile-shell-startup runs="7":
 # Validation is openssl, not grep. A truncated read carries BEGIN CERTIFICATE, so a text
 # match passes it and the anchor is overwritten with a fragment -- measured, it happened.
 
-# Re-fetch OpenBao's CA from the cluster; reports drift, writes only when it differs
+# Re-fetch OpenBao's CA bundle from the cluster; reports drift, writes only when it differs
 refresh-openbao-ca:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -182,8 +182,9 @@ refresh-openbao-ca:
     tmp="$(mktemp -t openbao-ca)"
     trap 'rm -f "$tmp"' EXIT
 
-    kubectl -n cert-manager get secret openbao-ca -o jsonpath='{.data.tls\.crt}' \
-      | base64 -d > "$tmp"
+    # trust-manager's bundle, not a root's Secret: while a root is being replaced it holds both.
+    pem="$(kubectl -n cert-manager get configmap openbao-ca -o jsonpath='{.data.openbao-ca\.pem}')"
+    printf '%s\n' "$pem" > "$tmp"
 
     openssl x509 -in "$tmp" -noout > /dev/null 2>&1 \
       || { echo "refused: the cluster did not return a parseable certificate" >&2; exit 1; }
@@ -196,7 +197,7 @@ refresh-openbao-ca:
     else
         cp "$tmp" "$dest"
         echo "UPDATED $dest -- the CA rotated; commit this, then re-run \`just install\`"
-        openssl x509 -in "$dest" -noout -subject -dates
+        openssl crl2pkcs7 -nocrl -certfile "$dest" | openssl pkcs7 -print_certs -noout
     fi
 
 # Verify the seed is healthy: every seeded file is a symlink into this repo, and every
